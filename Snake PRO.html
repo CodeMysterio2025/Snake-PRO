@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8" />
+<title>Snake PRO MAX – ULTIMATE FINAL</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no"/>
+
+<style>
+/* ================= GLOBAL ================= */
+*{box-sizing:border-box;margin:0;padding:0}
+body{
+font-family:Orbitron,Arial;
+overflow:hidden;
+color:#0ff;
+touch-action:none;
+
+background:
+radial-gradient(circle at 20% 30%,#003,#000 60%),
+radial-gradient(circle at 80% 70%,#001,#000 60%);
+animation:bgmove 12s linear infinite alternate;
+}
+@keyframes bgmove{
+to{background-position:200px 200px,-200px -200px}
+}
+
+canvas{
+display:block;
+margin:auto;
+border-radius:18px;
+box-shadow:0 0 60px #00ffffaa;
+background:#000;
+}
+
+/* ================= PANELS ================= */
+.panel{
+background:#000c;
+border:2px solid #0ff5;
+border-radius:14px;
+padding:10px;
+box-shadow:0 0 16px #0ff;
+}
+
+/* ================= SCREENS ================= */
+.screen{
+position:fixed;
+inset:0;
+display:flex;
+flex-direction:column;
+align-items:center;
+justify-content:center;
+gap:15px;
+background:#000d;
+z-index:50;
+}
+.hidden{display:none}
+
+button,input,select{
+padding:10px 16px;
+border-radius:12px;
+border:2px solid #0ff;
+background:#000;
+color:#0ff;
+font-weight:bold;
+}
+
+/* HUD */
+#profile{position:fixed;top:10px;left:10px;font-size:13px}
+#powerHud{position:fixed;top:10px;right:10px;display:flex;gap:6px}
+.power{background:#000;border:1px solid #0ff;border-radius:8px;padding:5px 8px}
+
+/* leaderboard */
+#leaderboard{
+position:fixed;
+bottom:8px;
+left:50%;
+transform:translateX(-50%);
+}
+
+/* shop */
+#shop{
+position:fixed;
+top:90px;
+right:10px;
+display:flex;
+flex-direction:column;
+gap:6px;
+}
+
+/* joystick RIGHT */
+#joy{
+position:fixed;
+right:20px;
+bottom:20px;
+width:150px;
+height:150px;
+border-radius:50%;
+border:3px solid #0ff;
+box-shadow:0 0 25px #0ff inset;
+}
+#stick{
+position:absolute;
+width:60px;
+height:60px;
+border-radius:50%;
+background:#0ff;
+left:45px;
+top:45px;
+}
+
+#footer{
+position:fixed;
+bottom:0;
+width:100%;
+text-align:center;
+font-size:12px;
+padding:4px;
+}
+</style>
+</head>
+
+<body>
+
+<!-- LOGIN -->
+<div id="login" class="screen">
+<h2>⚡ Snake PRO MAX</h2>
+<input id="nameInput" placeholder="Enter name">
+<button onclick="toInstructions()">Continue</button>
+</div>
+
+<!-- INSTRUCTIONS -->
+<div id="instructions" class="screen hidden">
+<p>Eat apples • avoid walls • use shields • earn coins</p>
+<button onclick="toSetup()">Next</button>
+</div>
+
+<!-- SETUP -->
+<div id="setup" class="screen hidden">
+<select id="mode">
+<option value="endless">Endless (Default)</option>
+<option value="classic">Classic</option>
+<option value="battle">Battle</option>
+</select>
+
+<select id="speed">
+<option value="150">Slow</option>
+<option value="110" selected>Normal</option>
+<option value="80">Fast</option>
+<option value="60">Insane</option>
+</select>
+
+<button onclick="startGame()">Start Game</button>
+</div>
+
+<canvas id="game"></canvas>
+
+<!-- PROFILE -->
+<div id="profile" class="panel">
+<div id="nameEl">Player</div>
+Coins: <span id="coinsEl">0</span><br>
+Score: <span id="scoreEl">0</span>
+</div>
+
+<!-- POWER HUD -->
+<div id="powerHud"></div>
+
+<!-- SHOP -->
+<div id="shop" class="panel">
+<button onclick="buyShield()">Shield 50</button>
+<button onclick="buySkin('#0f0',40)">Green 40</button>
+<button onclick="buySkin('gold',80)">Gold 80</button>
+</div>
+
+<!-- LEADERBOARD -->
+<div id="leaderboard" class="panel">
+<b>Leaderboard</b>
+<div id="scores"></div>
+</div>
+
+<!-- JOYSTICK -->
+<div id="joy"><div id="stick"></div></div>
+
+<div id="footer">Powered by Jatin</div>
+
+<script>
+/* ================= STORAGE ================= */
+let coins=+localStorage.coins||0;
+let leaderboard=JSON.parse(localStorage.lb||"[]");
+function save(){
+localStorage.coins=coins;
+localStorage.lb=JSON.stringify(leaderboard);
+}
+
+/* ================= FLOW ================= */
+function toInstructions(){
+nameEl.textContent=nameInput.value||"Player";
+login.classList.add("hidden");
+instructions.classList.remove("hidden");
+}
+function toSetup(){
+instructions.classList.add("hidden");
+setup.classList.remove("hidden");
+}
+
+/* ================= CANVAS ================= */
+const canvas=game;
+const ctx=canvas.getContext("2d");
+function resize(){
+canvas.width=innerWidth;
+canvas.height=innerHeight;
+}
+resize();
+addEventListener("resize",resize);
+
+/* ================= GAME ================= */
+const tiles=20;
+let dir={x:1,y:0};
+let snake,apple,score=0,delay=110,last=0;
+let particles=[];
+let powers={shield:0};
+let skin="#0ff";
+
+/* safe spawn (NO apple bug) */
+function spawn(){
+let pos;
+do{
+pos={x:r(),y:r()};
+}while(snake.some(s=>s.x===pos.x&&s.y===pos.y));
+return pos;
+}
+function r(){return Math.floor(Math.random()*tiles)}
+
+function startGame(){
+setup.classList.add("hidden");
+delay=+speed.value;
+reset();
+requestAnimationFrame(loop);
+}
+
+function reset(){
+snake=[{x:10,y:10}];
+apple=spawn();
+score=0;
+}
+
+function update(){
+let head={x:snake[0].x+dir.x,y:snake[0].y+dir.y};
+
+if(head.x<0||head.y<0||head.x>=tiles||head.y>=tiles){
+if(powers.shield>0){powers.shield--;return;}
+gameOver();
+}
+
+snake.unshift(head);
+
+if(head.x===apple.x&&head.y===apple.y){
+score++;
+coins+=2;
+spawnParticles(head.x,head.y);
+apple=spawn();
+}else snake.pop();
+
+particles.forEach(p=>{p.x+=p.dx;p.y+=p.dy;p.life--});
+particles=particles.filter(p=>p.life>0);
+}
+
+function draw(){
+ctx.fillStyle="#000";
+ctx.fillRect(0,0,canvas.width,canvas.height);
+
+let size=Math.floor(Math.min(canvas.width,canvas.height)/tiles);
+
+ctx.shadowBlur=20;
+ctx.shadowColor=skin;
+ctx.fillStyle=skin;
+
+snake.forEach(s=>ctx.fillRect(s.x*size,s.y*size,size,size));
+
+ctx.shadowBlur=10;
+ctx.fillStyle="red";
+ctx.fillRect(apple.x*size,apple.y*size,size,size);
+
+particles.forEach(p=>{
+ctx.fillStyle="#0ff";
+ctx.fillRect(p.x*size,p.y*size,3,3);
+});
+
+coinsEl.textContent=coins;
+scoreEl.textContent=score;
+
+renderLeaderboard();
+renderPowers();
+}
+
+function loop(t){
+if(t-last>delay){
+update();
+draw();
+last=t;
+}
+requestAnimationFrame(loop);
+}
+
+/* ================= PARTICLES ================= */
+function spawnParticles(x,y){
+for(let i=0;i<10;i++)
+particles.push({x,y,dx:(Math.random()-.5)*3,dy:(Math.random()-.5)*3,life:25});
+}
+
+/* ================= LEADERBOARD ================= */
+function gameOver(){
+leaderboard.push(score);
+leaderboard.sort((a,b)=>b-a);
+leaderboard=leaderboard.slice(0,5);
+save();
+reset();
+}
+function renderLeaderboard(){
+scores.innerHTML=leaderboard.map(s=>"Score: "+s).join("<br>");
+}
+
+/* ================= SHOP ================= */
+function buyShield(){
+if(coins>=50){coins-=50;powers.shield++}
+}
+function buySkin(c,cost){
+if(coins>=cost){coins-=cost;skin=c}
+}
+
+/* ================= POWER HUD ================= */
+function renderPowers(){
+powerHud.innerHTML="🛡 "+powers.shield;
+}
+
+/* ================= CONTROLS ================= */
+/* keyboard */
+onkeydown=e=>{
+if(e.key==="ArrowUp"||e.key==="w")dir={x:0,y:-1};
+if(e.key==="ArrowDown"||e.key==="s")dir={x:0,y:1};
+if(e.key==="ArrowLeft"||e.key==="a")dir={x:-1,y:0};
+if(e.key==="ArrowRight"||e.key==="d")dir={x:1,y:0};
+};
+
+/* swipe */
+let sx,sy;
+canvas.ontouchstart=e=>{sx=e.touches[0].clientX;sy=e.touches[0].clientY};
+canvas.ontouchend=e=>{
+let dx=e.changedTouches[0].clientX-sx;
+let dy=e.changedTouches[0].clientY-sy;
+if(Math.abs(dx)>Math.abs(dy))dir={x:dx>0?1:-1,y:0};
+else dir={x:0,y:dy>0?1:-1};
+};
+
+/* joystick */
+let drag=false;
+joy.onpointerdown=()=>drag=true;
+joy.onpointerup=()=>{drag=false;stick.style.left="45px";stick.style.top="45px"};
+joy.onpointermove=e=>{
+if(!drag)return;
+let r=joy.getBoundingClientRect();
+let dx=e.clientX-(r.left+75);
+let dy=e.clientY-(r.top+75);
+if(Math.abs(dx)>Math.abs(dy))dir={x:dx>0?1:-1,y:0};
+else dir={x:0,y:dy>0?1:-1};
+};
+
+reset();
+</script>
+</body>
+</html>
